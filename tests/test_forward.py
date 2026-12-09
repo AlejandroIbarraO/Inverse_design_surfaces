@@ -47,7 +47,9 @@ def test_unprogrammed_flat_sheet_has_zero_energy():
 def test_azimuthal_lce_disc_forms_cone_with_predicted_deficit():
     """Modes, Bhattacharya & Warner 2011: deficit 2 pi (1 - lam^(1+nu))."""
     lam, nu = 0.8, 0.5
-    V, F, theta, km = _cone_case(h_edge=1.2, R=8.0, h=0.1)
+    # h = 0.3: thick enough that the ramp has a single branch (at h = 0.1 it can stop on a buckled state whose
+    # result depends on round-off, i.e. on the platform)
+    V, F, theta, km = _cone_case(h_edge=1.2, R=8.0, h=0.3)
     X, info = solve_ramp(km, LocalAssembler(km), theta, lam, lam ** -nu, 0.0, n_steps=4)
     assert info["converged"]
     K = angle_deficit(X, F)
