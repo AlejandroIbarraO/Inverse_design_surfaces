@@ -12,6 +12,6 @@ runnable and tests that prove it.
 | 4. Toolpaths and G-code | closed-loop infill along the director, LCE region schedule, pneumatic single circuit with variable spacing, radius and offset, py2gcode backend with a guard against scientific notation | non-crossing closed loops and valid G-code for every example |
 | 5. Showcase | gallery notebooks, docs, README with target, design and simulation side by side | one LCE and one pneumatic shape shown end to end |
 
-Phases 0 and 1 are in place. Sources for the next phases: the LCE project's `koiter_torch.py`, `newton.py`,
+Phases 0, 1 and 2 are in place. Sources for the next phases: the LCE project's `koiter_torch.py`, `newton.py`,
 `inverse_adjoint.py`, `quantise.py`, `validate.py` and `closed_curve.py`, and the pneumatic draft's supplement
 (discrete shell, local-global, Brioschi curvature).

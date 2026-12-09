@@ -16,7 +16,7 @@ material enters only through an **actuation model**.
 | tool | from → to | status |
 |---|---|---|
 | 1. **Flattening** (`idsurf.flatten`) | target surface → flat layout, director and stretch per face. Geometric flattening (LSCM, harmonic, ARAP), then actuation-aware local-global | available |
-| 2. **Forward simulation** (`idsurf.forward`) | layout + rest forms → 3D equilibrium (Saint-Venant–Kirchhoff / Koiter shell, PyTorch autodiff) | planned |
+| 2. **Forward simulation** (`idsurf.forward`) | layout + rest forms (ā, b̄) → 3D equilibrium. Saint-Venant–Kirchhoff / Koiter plate in PyTorch, Newton with the exact autodiff Hessian, actuation ramp from flat, multi-start for multistable sheets | available |
 | 3. **Adjoint design** (`idsurf.adjoint`) | corrects director, stretch and natural curvature so the simulated shape matches the target | planned |
 
 Toolpaths (closed-loop infill along the director) and G-code (via [py2gcode](https://github.com/AlejandroIbarraO/py2gcode))
@@ -29,7 +29,8 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-Requires numpy, scipy and libigl (Python bindings, used for LSCM and harmonic maps).
+Requires numpy, scipy, libigl (LSCM and harmonic maps) and PyTorch (Tools 2 and 3). A CPU build of PyTorch is enough:
+`pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ## Quick start
 
@@ -46,9 +47,15 @@ lg = flatten(v, f, LCEModel(lam_min=0.70, lam_max=0.95, nu=0.5), init="arap")
 design = lg.design()      # u (layout), theta (director in the layout), lam_par, lam_perp, fit_error
 
 lg = flatten(v, f, PneumaticModel(lam_t_min=1.0, lam_t_max=1.25), init="arap")
+
+# Tool 2: the shape the design actually takes, actuation ramped from the flat sheet
+from idsurf.forward import simulate, shape_error
+X, info, km = simulate(design, LCEModel(0.70, 0.95, nu=0.5, kappa=0.0), h=0.5)
+print(shape_error(X, v)["mean"])
 ```
 
-`python examples/01_flatten.py [mesh.obj]` runs both and plots the director fields.
+`python examples/01_flatten.py [mesh.obj]` runs Tool 1 for both models; `python examples/02_forward.py` runs Tool 2
+on a +1 defect disc and on a Tool 1 design.
 
 ## Conventions
 
@@ -67,6 +74,7 @@ src/idsurf/
   geometry/    meshes and parametric targets, rest forms, Brioschi curvature prediction
   actuation/   ActuationModel, LCEModel, PneumaticModel
   flatten/     Tool 1: geometric flattening, local-global, height-projection design for baromorphs
+  forward/     Tool 2: Koiter energy (koiter.py), Newton (newton.py), actuation ramp, multi-start, alignment (ramp.py)
 examples/      scripts and target meshes (examples/data)
 tests/         pytest suite
 legacy/        the original scripts and notebooks of this repository, unchanged
@@ -75,4 +83,5 @@ legacy/        the original scripts and notebooks of this repository, unchanged
 ## Credits
 
 Local-global parametrisation: Liu et al., SGP 2008; for nematic sheets, Aharoni et al., PNAS 2018. LSCM and harmonic
-maps from [libigl](https://libigl.github.io). Baromorphs: Siefert et al., Nat. Mater. 2019.
+maps from [libigl](https://libigl.github.io). Baromorphs: Siefert et al., Nat. Mater. 2019. Discrete shape operator: Grinspun et al.,
+Eurographics 2006; Chen et al., ACM TOG 2018.

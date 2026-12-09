@@ -14,11 +14,10 @@ dependencies = [
     "numpy>=1.23",
     "scipy>=1.9",
     "libigl>=2.5",
+    "torch>=2.1",          # Tools 2 and 3: automatic differentiation
 ]
 
 [project.optional-dependencies]
-# Tools 2 and 3 (forward Koiter simulation, adjoint) will use PyTorch autodiff.
-torch = ["torch>=2.1"]
 viz = ["matplotlib>=3.6", "polyscope>=2.0"]
 dev = ["pytest>=7"]
 
