@@ -71,6 +71,12 @@ examples/      scripts and target meshes (examples/data)
 tests/         pytest suite
 legacy/        the original scripts and notebooks of this repository, unchanged
 ```
+## Acknowledgments
+
+This work was made possible by the support of:
+
+- **ANR 2ndSkin** (Agence Nationale de la Recherche), carried out in the Mecawet group at the PMMH Laboratory (ESPCI Paris).
+- **LiCER**, funded by the MSCA COFUND programme with the Institute for Advanced Studies (IAS) of the University of Luxembourg, carried out in the ESMP lab at the University of Luxembourg.
 
 ## Credits
 
