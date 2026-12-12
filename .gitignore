@@ -5,3 +5,10 @@ __pycache__/
 build/
 dist/
 examples/output/
+
+# polyscope / imgui window state, GUI outputs
+/.polyscope.ini
+/imgui.ini
+idsurf_output/
+idsurf_session.npz
+screenshot_*.png
