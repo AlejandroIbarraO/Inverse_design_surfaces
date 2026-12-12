@@ -66,6 +66,10 @@ def amplitude_from_stretches(model, lam_par, lam_perp):
     return (np.asarray(x, float) - lo) / max(hi - lo, 1e-12)
 
 
+class _Stopped(Exception):
+    """Raised inside L-BFGS-B when the run callback asks to stop."""
+
+
 class AdjointDesigner:
     """design: dict with u, f, theta and lam_par / lam_perp (a Tool 1 design). target v (N,3) with the same vertex
     order. model: LCEModel or PneumaticModel. kappa_range: optimise kappa per face in this range; None keeps the
@@ -189,15 +193,23 @@ class AdjointDesigner:
             self.best = (J, np.array(p, float), X.copy())
         return J, gp.numpy()
 
-    def run(self, iters=100, verbose=False):
-        """L-BFGS-B from the initial design. Returns the best design (dict) and the scipy result."""
+    def run(self, iters=100, verbose=False, callback=None):
+        """L-BFGS-B from the initial design. callback(record, X) is called after every evaluation (record: an entry
+        of self.history, X: its equilibrium); a truthy return stops the optimisation, and the best design so far is
+        returned with res = None. Returns the best design (dict) and the scipy result."""
         def fun(p):
             J, g = self.objective(p)
+            r = self.history[-1]
             if verbose:
-                r = self.history[-1]
                 print(f"eval {len(self.history):4d}  J {J:.6g}  rms {r['rms']:.4g}  newton {r['newton_it']}")
+            if callback is not None and callback(r, self.X):
+                raise _Stopped
             return J, g
-        res = minimize(fun, self.p0, jac=True, method="L-BFGS-B", options=dict(maxiter=iters, maxfun=int(1.3 * iters)))
+        try:
+            res = minimize(fun, self.p0, jac=True, method="L-BFGS-B",
+                           options=dict(maxiter=iters, maxfun=int(1.3 * iters)))
+        except _Stopped:
+            res = None
         return self.design(), res
 
     def design(self, p=None):

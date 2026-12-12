@@ -17,16 +17,20 @@ def ramp_rest(km, theta, lam_par, lam_perp, kappa, s, nu_b=None):
 
 
 def solve_ramp(km, assembler, theta, lam_par, lam_perp, kappa=0.0, n_steps=12, sign=1, bump=1e-4, nu_b=None,
-               maxit=150, tol=1e-9, verbose=False):
+               maxit=150, tol=1e-9, verbose=False, callback=None):
     """Equilibrium reached by ramping the actuation from the flat sheet in n_steps Newton solves. sign picks the
-    side of the initial tiny dome (+1 / -1). Returns X (N,3) and the info of the last step."""
+    side of the initial tiny dome (+1 / -1). callback(s, X, info) is called after every step; a truthy return stops
+    the ramp there. Returns X (N,3) and the info of the last step (info["s"]: the fraction reached)."""
     X = km.flat(bump, sign)
     info = {}
     for s in np.linspace(1.0 / n_steps, 1.0, n_steps):
         R = ramp_rest(km, theta, lam_par, lam_perp, kappa, s, nu_b)
         X, info = newton.solve(assembler, R, X, maxit=maxit, tol=tol)
+        info["s"] = float(s)
         if verbose:
             print(f"ramp s={s:.3f}  E={info['E']:.6g}  |g|={info['gmax']:.1e}  it={info['it']}")
+        if callback is not None and callback(float(s), X, info):
+            break
     return X, info
 
 

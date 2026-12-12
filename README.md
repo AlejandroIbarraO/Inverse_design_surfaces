@@ -58,6 +58,20 @@ print(shape_error(X, v)["mean"])
 on a +1 defect disc and on a Tool 1 design; `python examples/04_adjoint.py` runs Tool 3 for LCE (natural
 curvature compensation) and pneumatic (curvature modulation) sheets.
 
+## GUI
+
+```bash
+pip install -e ".[gui]"
+idsurf-gui                       # or: python -m idsurf.gui [target.obj]
+```
+
+A [Polyscope](https://polyscope.run) window with one panel per step: **Target** (z = f(x, y) expression, spherical cap
+or OBJ), **Material** (LCE or pneumatic, placeholder values, presets saved on your computer only), **Tool 1**,
+**Tool 2** (slider along the actuation ramp, multistart branches), **Tool 3** (live rms plot, continue, quantise to
+levels) and **Export** (OBJ, design, session, screenshot). The simulated shape, the target and the flat layout sit side
+by side with the director drawn as hatching on all three, and any per-face field (director, stretches, fit error,
+Brioschi K, curvature) can colour them. The tools run in a background thread with a Stop button. Units are mm.
+
 ## Conventions
 
 * Director `n = (cos θ, sin θ)`, defined modulo π, in the flat layout. LCE: the print direction. Pneumatic: the
@@ -76,6 +90,7 @@ src/idsurf/
   actuation/   ActuationModel, LCEModel, PneumaticModel
   flatten/     Tool 1: geometric flattening, local-global, height-projection design for baromorphs
   adjoint/     Tool 3: AdjointDesigner (L-BFGS-B, adjoint gradient), quantise_design
+  gui/         Polyscope GUI (idsurf-gui): state, background worker, tool jobs, views
   forward/     Tool 2: Koiter energy (koiter.py), Newton (newton.py), actuation ramp, multi-start, alignment (ramp.py)
 examples/      scripts and target meshes (examples/data)
 tests/         pytest suite

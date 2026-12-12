@@ -41,7 +41,7 @@ On macOS the plain `pip install torch` is already CPU/MPS only.
 ## 4. Install the package
 
 ```bash
-pip install -e ".[dev,viz]"
+pip install -e ".[dev,viz,gui]"
 ```
 
 This pulls numpy, scipy, libigl (Python bindings, prebuilt wheels), pytest, matplotlib and polyscope. `-e` (editable)
@@ -56,10 +56,11 @@ python -c "import idsurf, igl, torch; print(idsurf.__version__, torch.__version_
 ## 5. Run the tests
 
 ```bash
-pytest -q                         # all 29 tests, about 2 minutes
+pytest -q                         # all 35 tests, about 2 minutes
 pytest -q tests/test_flatten.py   # Tool 1 only, a few seconds
 pytest -q tests/test_forward.py   # Tool 2 only
 pytest -q tests/test_adjoint.py   # Tool 3 only
+pytest -q tests/test_gui.py       # GUI pieces, polyscope mock backend
 pytest -q -k cone -s              # by name, with print output
 ```
 
@@ -88,7 +89,17 @@ Tool 2 target+  E 0.00540408  converged True  mean distance 0.0461
 The ramp from flat stops on a higher-energy branch here; the lowest-energy state (from the target) sits 0.05 from the
 target. Comparing the two is the point of `multistart`.
 
-## 7. Use your own target and material
+## 7. Run the GUI
+
+```bash
+idsurf-gui                                  # or: python -m idsurf.gui
+idsurf-gui examples/data/noise_surface.obj  # start from an OBJ
+```
+
+Work down the panel: load a target, set the material, then Run Tool 1, Tool 2 and Tool 3. Material presets are saved in
+`~/.idsurf/materials.json`, outside the repository. Exports go to `idsurf_output/` in the folder you started from.
+
+## 8. Use your own target and material
 
 ```python
 import numpy as np
