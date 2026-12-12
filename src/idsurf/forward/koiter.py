@@ -19,7 +19,7 @@ E. Vouga, ACM TOG 37(4) 2018; W. T. Koiter 1966. Ported from the LCE project (ko
 import numpy as np
 import scipy.sparse as sp
 import torch
-from torch.func import grad as fgrad, hessian, vmap
+from torch.func import grad as fgrad, jacrev, vmap
 
 DTYPE = torch.float64
 
@@ -192,7 +192,9 @@ class LocalAssembler:
         S = np.c_[km.F.numpy(), opp]
         self.Sx = torch.as_tensor(np.where(S < 0, S[:, [0]], S))
         e_local = self._make_local()
-        self._e, self._g, self._h = vmap(e_local), vmap(fgrad(e_local)), vmap(hessian(e_local))
+        # reverse-over-reverse: torch.func.hessian (forward-over-reverse) gives NaN blocks under vmap with some torch
+        # builds (seen with torch 2.14 on Python 3.10); this is exact and works everywhere
+        self._e, self._g, self._h = vmap(e_local), vmap(fgrad(e_local)), vmap(jacrev(jacrev(e_local)))
         idx = (3 * self.Sx.numpy()[:, :, None] + np.arange(3)).reshape(km.M, 18)
         self.idx = idx
         self.rows = np.repeat(idx, 18, axis=1).ravel()
