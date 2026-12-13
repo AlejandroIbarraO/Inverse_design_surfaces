@@ -179,3 +179,29 @@ def test_app_on_mock_backend():
     for _ in range(3):
         ps.frame_tick()
     assert not app.state.message.startswith("ERROR"), app.state.message
+
+
+def test_stop_interrupts_newton_and_adjoint_mid_solve():
+    from idsurf.forward import KoiterModel, LocalAssembler, newton_solve
+    v, f = graph_target("sqrt(15**2 - r**2)", "disc", 8.0, 4)
+    d = pipeline.run_flatten(Ctx(), v, f, LCEModel(0.7, 0.95, 0.5), "arap", 200)["design"]
+    km = KoiterModel(d["u"], d["f"], h=0.5)
+    R = km.rest(d["theta"], d["lam_par"], d["lam_perp"], 0.05)
+    calls = []
+    X, info = newton_solve(LocalAssembler(km), R, km.flat(1e-4), maxit=50, stop=lambda: calls.append(1) or len(calls) > 2)
+    assert info["stopped"] and info["it"] == 2 and not info["converged"]
+
+    class Later(Ctx):                                    # stop requested while the first equilibrium is solving
+        @property
+        def stop_requested(self):
+            return len(self.events) >= 2 and time.time() > self.t
+
+    ctx = Later()
+    ctx.t = time.time() + 0.2
+    model = LCEModel(0.7, 0.95, 0.5, kappa=0.05)
+    r = pipeline.run_adjoint(ctx, d, v, model, h=0.5, iters=50, ramp=6)
+    assert r["stopped"] and len(r["history"]) < 50 and time.time() - ctx.t < 2.0
+    ctx = Later()
+    ctx.t = time.time() + 0.2
+    r = pipeline.run_forward(ctx, d, model, v, h=0.5, n_steps=30, multistart=True)
+    assert r["stopped"] and "target-" not in r["branches"] and time.time() - ctx.t < 2.0

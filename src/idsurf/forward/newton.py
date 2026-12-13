@@ -25,8 +25,9 @@ def rigid_mask(u):
     return ~fix
 
 
-def solve(assembler, R, X0, free=None, tol=1e-9, maxit=60, verbose=False):
-    """Newton from X0 (N,3). Returns X (N,3) and info dict(it, E, gmax, shift, converged)."""
+def solve(assembler, R, X0, free=None, tol=1e-9, maxit=60, verbose=False, stop=None):
+    """Newton from X0 (N,3). stop: optional callable checked before every iteration; when it returns True the
+    solve ends there with info["stopped"] = True. Returns X (N,3) and info dict(it, E, gmax, shift, converged)."""
     R = {k: v.detach() for k, v in R.items()}
     X = np.array(X0, float)
     free = rigid_mask(assembler.km.u) if free is None else free
@@ -36,6 +37,9 @@ def solve(assembler, R, X0, free=None, tol=1e-9, maxit=60, verbose=False):
     info = dict(it=0, shift=0.0)
     gn = np.inf
     for it in range(maxit):
+        if stop is not None and stop():
+            info["stopped"] = True
+            break
         G, H = assembler.grad_hess(X, R)
         g = G[fi]
         gn = float(np.abs(g).max())

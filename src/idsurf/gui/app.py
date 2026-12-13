@@ -182,10 +182,13 @@ class App:
             self.say(f"Tool 2 ({r['chosen']}): mean distance {e['mean']:.4g} mm, {conv}"
                      + (" (stopped)" if r["stopped"] else ""))
         elif name == "tool3":
+            h = r["history"]
+            if not h:
+                self.say("Tool 3 stopped before its first evaluation finished; nothing changed")
+                return
             s.tool3, s.source = r, "tool3"
             self.show_design()
             self.show_sim(r["design"]["X"])
-            h = r["history"]
             self.say(f"Tool 3: rms {h[0]['rms']:.4g} -> {r['design']['rms']:.4g} mm in {len(h)} evaluations"
                      + (" (stopped)" if r["stopped"] else "") + ". Run Tool 2 on it to check the ramp from flat.")
 
