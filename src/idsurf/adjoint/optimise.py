@@ -76,11 +76,12 @@ class AdjointDesigner:
     model's kappa. fix_stretch: optimise theta (and kappa) only, e.g. after quantising to discrete levels."""
 
     def __init__(self, design, target, model, h=1.0, nu=0.3, kappa_range=None, fix_stretch=False, ramp=0,
-                 ramp_sign=1, a_s=2.0, a_theta=0.02, a_kappa=1.0, newton_tol=1e-9):
+                 ramp_sign=1, a_s=2.0, a_theta=0.02, a_kappa=1.0, newton_tol=1e-9, stop=None):
         self.u, self.f = np.asarray(design["u"], float), np.asarray(design["f"], int)
         self.v = np.asarray(target, float)
         self.model, self.kappa_range, self.fix_stretch = model, kappa_range, fix_stretch
         self.ramp, self.ramp_sign, self.tol = ramp, ramp_sign, newton_tol
+        self.stop = stop                                                # callable: True ends run() at once
         self.a_s, self.a_theta, self.a_kappa = a_s, a_theta, a_kappa
         self.km = KoiterModel(self.u, self.f, h=h, nu=nu)
         self.la = LocalAssembler(self.km)
@@ -157,12 +158,14 @@ class AdjointDesigner:
             X = self.km.flat(1e-4, self.ramp_sign)
             for s in np.linspace(1.0 / self.ramp, 1.0, self.ramp):
                 R = ramp_rest(self.km, dd["theta"], dd["lam_par"], dd["lam_perp"], dd["kappa"], s, self.nu_b)
-                X, info = newton_solve(self.la, R, X, maxit=150, tol=self.tol)
+                X, info = newton_solve(self.la, R, X, maxit=150, tol=self.tol, stop=self.stop)
+                if info.get("stopped"):
+                    break
             return X, info
         R = self.km.rest(dd["theta"], dd["lam_par"], dd["lam_perp"], dd["kappa"], nu_b=self.nu_b)
-        X, info = newton_solve(self.la, R, self.X, maxit=100, tol=self.tol)
-        if not info["converged"]:                                       # fall back to a start from the target
-            X, info = newton_solve(self.la, R, self.v, maxit=150, tol=self.tol)
+        X, info = newton_solve(self.la, R, self.X, maxit=100, tol=self.tol, stop=self.stop)
+        if not info["converged"] and not info.get("stopped"):           # fall back to a start from the target
+            X, info = newton_solve(self.la, R, self.v, maxit=150, tol=self.tol, stop=self.stop)
         return X, info
 
     # ------------------------------------------------------------------ J and dJ/dp
@@ -171,6 +174,8 @@ class AdjointDesigner:
         d = self.unpack(pt)
         R = self.rest(d)
         X, info = self.equilibrium(d)
+        if info.get("stopped"):
+            raise _Stopped
         self.X = X
         Xt = torch.tensor(X, requires_grad=True)
         Jd = self.align_error(Xt)
@@ -196,7 +201,7 @@ class AdjointDesigner:
     def run(self, iters=100, verbose=False, callback=None):
         """L-BFGS-B from the initial design. callback(record, X) is called after every evaluation (record: an entry
         of self.history, X: its equilibrium); a truthy return stops the optimisation, and the best design so far is
-        returned with res = None. Returns the best design (dict) and the scipy result."""
+        returned with res = None (also when the `stop` callable fires inside a Newton solve). Returns the best design (dict) and the scipy result."""
         def fun(p):
             J, g = self.objective(p)
             r = self.history[-1]

@@ -66,6 +66,7 @@ def run_forward(ctx, design, model, target=None, h=1.0, nu=0.3, n_steps=12, sign
     theta, lp, lt = design["theta"], design["lam_par"], design["lam_perp"]
     kappa = _kappa_of(design, model)
     nu_b = getattr(model, "nu", None)
+    stop = lambda: ctx.stop_requested                               # noqa: E731
     err = (lambda X: shape_error(X, target)) if target is not None and len(target) == km.N else (lambda X: None)
 
     def ramp(sg, keep):
@@ -78,7 +79,7 @@ def run_forward(ctx, design, model, target=None, h=1.0, nu=0.3, n_steps=12, sign
                            E=info.get("E"), converged=info.get("converged"))
             return ctx.stop_requested
 
-        X, info = solve_ramp(km, la, theta, lp, lt, kappa, n_steps, sg, nu_b=nu_b, callback=cb)
+        X, info = solve_ramp(km, la, theta, lp, lt, kappa, n_steps, sg, nu_b=nu_b, callback=cb, stop=stop)
         return X, info, frames
 
     branches = {}
@@ -96,7 +97,7 @@ def run_forward(ctx, design, model, target=None, h=1.0, nu=0.3, n_steps=12, sign
                 if ctx.stop_requested:
                     break
                 ctx.report(stage=f"multistart: {lab2}")
-                Xt, it = newton_solve(la, R, X0, maxit=150)
+                Xt, it = newton_solve(la, R, X0, maxit=150, stop=stop)
                 branches[lab2] = dict(X=Xt, E=it.get("E"), converged=bool(it.get("converged")), frames=None)
     for b in branches.values():
         e = err(b["X"])
@@ -117,7 +118,8 @@ def run_adjoint(ctx, design, target, model, h=1.0, nu=0.3, iters=40, kappa_range
         fix_stretch = True
     ctx.report(stage="first equilibrium")
     ad = AdjointDesigner(design, target, model, h=h, nu=nu, kappa_range=kappa_range, fix_stretch=fix_stretch,
-                         ramp=ramp, a_s=a_s, a_theta=a_theta, a_kappa=a_kappa)
+                         ramp=ramp, a_s=a_s, a_theta=a_theta, a_kappa=a_kappa,
+                         stop=lambda: ctx.stop_requested)
 
     def cb(rec, X):
         n = len(ad.history)
@@ -129,4 +131,4 @@ def run_adjoint(ctx, design, target, model, h=1.0, nu=0.3, iters=40, kappa_range
     if quantise and "level" in design:
         best["level"] = design["level"]
     return dict(design=best, history=list(ad.history), error=shape_error(best["X"], target),
-                message=None if res is None else str(res.message), stopped=res is None)
+                message=None if res is None else str(res.message), stopped=res is None or ctx.stop_requested)
