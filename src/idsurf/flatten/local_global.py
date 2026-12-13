@@ -125,8 +125,9 @@ class LocalGlobal:
         r = du - np.einsum("fij,fkj->fki", L, self.edge_e)
         return 0.5 * np.sum(self.c * np.sum(r ** 2, -1))
 
-    def solve(self, max_iter=200, tol=1e-9, verbose=False):
-        """Iterate until max |du| < tol * layout diameter. Energy per iteration in self.history."""
+    def solve(self, max_iter=200, tol=1e-9, verbose=False, callback=None):
+        """Iterate until max |du| < tol * layout diameter. Energy per iteration in self.history.
+        callback(it, energy, u) is called after every iteration; a truthy return stops the iteration."""
         scale = np.linalg.norm(np.ptp(self.u, axis=0))
         for it in range(max_iter):
             L, _, _ = self.local_step()
@@ -137,6 +138,8 @@ class LocalGlobal:
             if verbose and it % 10 == 0:
                 print(f"iter {it:4d}  E = {self.history[-1]:.6e}  max|du| = {du:.2e}")
             if du < tol * scale:
+                break
+            if callback is not None and callback(it, self.history[-1], self.u):
                 break
         return self.u
 

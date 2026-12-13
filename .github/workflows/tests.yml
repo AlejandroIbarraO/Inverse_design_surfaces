@@ -15,5 +15,5 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,gui]"     # the GUI test uses polyscope's mock backend (no display)
       - run: pytest -q --durations=10
