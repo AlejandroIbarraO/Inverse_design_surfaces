@@ -17,15 +17,16 @@ def ramp_rest(km, theta, lam_par, lam_perp, kappa, s, nu_b=None):
 
 
 def solve_ramp(km, assembler, theta, lam_par, lam_perp, kappa=0.0, n_steps=12, sign=1, bump=1e-4, nu_b=None,
-               maxit=150, tol=1e-9, verbose=False, callback=None, stop=None):
+               maxit=150, tol=1e-9, verbose=False, callback=None, stop=None, reuse=0):
     """Equilibrium reached by ramping the actuation from the flat sheet in n_steps Newton solves. sign picks the
     side of the initial tiny dome (+1 / -1). callback(s, X, info) is called after every step; a truthy return stops
-    the ramp there. stop: callable checked inside every Newton solve (see newton.solve). Returns X (N,3) and the info of the last step (info["s"]: the fraction reached)."""
+    the ramp there. stop: callable checked inside every Newton solve; reuse: see newton.solve (the factorisation is carried
+    from one ramp step to the next). Returns X (N,3) and the info of the last step (info["s"]: the fraction reached)."""
     X = km.flat(bump, sign)
-    info = {}
+    info, cache = {}, {}
     for s in np.linspace(1.0 / n_steps, 1.0, n_steps):
         R = ramp_rest(km, theta, lam_par, lam_perp, kappa, s, nu_b)
-        X, info = newton.solve(assembler, R, X, maxit=maxit, tol=tol, stop=stop)
+        X, info = newton.solve(assembler, R, X, maxit=maxit, tol=tol, stop=stop, reuse=reuse, cache=cache)
         info["s"] = float(s)
         if info.get("stopped"):
             break

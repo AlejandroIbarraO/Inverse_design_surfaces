@@ -25,47 +25,83 @@ def rigid_mask(u):
     return ~fix
 
 
-def solve(assembler, R, X0, free=None, tol=1e-9, maxit=60, verbose=False, stop=None):
-    """Newton from X0 (N,3). stop: optional callable checked before every iteration; when it returns True the
-    solve ends there with info["stopped"] = True. Returns X (N,3) and info dict(it, E, gmax, shift, converged)."""
+SLOW = 0.5                                        # refresh the Hessian when |g| falls by less than this
+
+
+def _factorise(Hf, g, d0):
+    """LU of Hf + s I with the smallest shift s that gives a descent direction for g. Returns (lu, s, d) or
+    (None, s, None) when no shift works."""
+    I = sp.identity(Hf.shape[0], format="csc")
+    s = 0.0
+    for _ in range(60):                           # shift until descent; bounded (an unbounded loop hung CI)
+        try:
+            lu = splu((Hf + s * I).tocsc())
+            d = -lu.solve(g)
+            if np.all(np.isfinite(d)) and g @ d < -1e-12 * np.linalg.norm(g) * np.linalg.norm(d):
+                return lu, s, d
+        except RuntimeError:
+            pass
+        s = max(2 * s, 1e-6 * d0)
+    return None, s, None
+
+
+def solve(assembler, R, X0, free=None, tol=1e-9, maxit=60, verbose=False, stop=None, reuse=0, cache=None):
+    """Newton from X0 (N,3). Returns X (N,3) and info dict(it, E, gmax, shift, converged, hessians).
+
+    stop: optional callable checked before every iteration; when it returns True the solve ends there with
+    info["stopped"] = True.
+    reuse: 0 = full Newton (a new Hessian every iteration). k > 0 = modified Newton: the factorised Hessian is kept for
+    up to k iterations, and each of those costs only a gradient (about 15x cheaper). It is refreshed as soon as the
+    step is not a descent direction, the line search has to shorten the step, or the gradient falls by less than
+    half. Convergence is tested on the true gradient with the same tolerance, so the equilibrium is the same; only
+    the path to it changes. cache: dict kept by the caller to carry the factorisation over to the next solve (for
+    example the next ramp step); it must belong to the same assembler and free set."""
     R = {k: v.detach() for k, v in R.items()}
     X = np.array(X0, float)
     free = rigid_mask(assembler.km.u) if free is None else free
     fi = np.nonzero(free.ravel())[0]
     E = lambda Y: assembler.energy(torch.as_tensor(Y), R).item()
     e = E(X)
-    info = dict(it=0, shift=0.0)
-    gn = np.inf
+    info = dict(it=0, shift=0.0, hessians=0)
+    gn, gn_prev = np.inf, np.inf
+    cache = {} if cache is None else cache
+    lu, age, refresh = (cache.get("lu"), cache.get("age", 0), False) if reuse > 0 else (None, 0, True)
     for it in range(maxit):
         if stop is not None and stop():
             info["stopped"] = True
             break
-        G, H = assembler.grad_hess(X, R)
+        fresh = refresh or lu is None or age >= reuse
+        if fresh:
+            G, H = assembler.grad_hess(X, R)
+        else:
+            G = assembler.grad(X, R)
         g = G[fi]
         gn = float(np.abs(g).max())
         if verbose:
-            print(f"  newton {it:3d}  E {e:.10g}  |g| {gn:.2e}")
+            print(f"  newton {it:3d}  E {e:.10g}  |g| {gn:.2e}  {'H' if fresh else 'reuse'}")
         if gn < tol:
             break
-        Hf = H[fi][:, fi]
-        I = sp.identity(len(fi), format="csc")
         if not np.all(np.isfinite(g)):
             info.update(failed="non-finite gradient")
             break
-        d0 = abs(Hf.diagonal().mean())
-        d0 = d0 if np.isfinite(d0) and d0 > 0 else 1.0
-        s, d = 0.0, None
-        for _ in range(60):                       # shift until descent; bounded (an unbounded loop hung CI)
-            try:
-                dt = -splu((Hf + s * I).tocsc()).solve(g)
-                if np.all(np.isfinite(dt)) and g @ dt < -1e-12 * np.linalg.norm(g) * np.linalg.norm(dt):
-                    d = dt
-                    break
-            except RuntimeError:
-                pass
-            s = max(2 * s, 1e-6 * d0)
-        if d is None:                             # fall back to steepest descent
-            d = -g / max(d0, 1e-300)
+        d = None
+        if not fresh:                             # try the kept factorisation first
+            d = -lu.solve(g)
+            if not (np.all(np.isfinite(d)) and g @ d < -1e-12 * np.linalg.norm(g) * np.linalg.norm(d)) \
+                    or gn > SLOW * gn_prev:
+                d = None                          # not a descent direction, or too slow: new Hessian
+                H = assembler.grad_hess(X, R)[1]
+                fresh = True
+        if fresh:
+            Hf = H[fi][:, fi]
+            d0 = abs(Hf.diagonal().mean())
+            d0 = d0 if np.isfinite(d0) and d0 > 0 else 1.0
+            lu, s, d = _factorise(Hf, g, d0)
+            info["hessians"] += 1
+            info["shift"] = max(info["shift"], s)
+            age = 0
+            if d is None:                         # fall back to steepest descent
+                d = -g / max(d0, 1e-300)
         t, Xn = 1.0, X.copy()
         while t > 1e-10:
             Xn.ravel()[fi] = X.ravel()[fi] + t * d
@@ -73,7 +109,11 @@ def solve(assembler, R, X0, free=None, tol=1e-9, maxit=60, verbose=False, stop=N
             if en <= e + 1e-4 * t * (g @ d):
                 break
             t *= 0.5
-        X, e = Xn.copy(), en
-        info.update(it=it + 1, shift=max(info["shift"], s))
+        refresh = reuse <= 0 or t < 1.0
+        X, e, gn_prev = Xn.copy(), en, gn
+        age += 1
+        info["it"] = it + 1
+    if reuse > 0:
+        cache.update(lu=lu, age=age)
     info.update(E=e, gmax=gn, converged=gn < tol)
     return X, info

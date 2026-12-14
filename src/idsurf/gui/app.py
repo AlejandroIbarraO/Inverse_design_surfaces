@@ -105,7 +105,7 @@ class App:
             return
         st = s.settings
         self.worker.submit("tool2", pipeline.run_forward, d, m, s.v, s.material.h, s.material.nu_plate, st.n_steps,
-                           st.sign, st.multistart)
+                           st.sign, st.multistart, st.reuse)
 
     def run_tool3(self, start="tool1", quantise=False):
         s, m = self.state, self._model()
@@ -119,7 +119,8 @@ class App:
         st = s.settings
         self.adj_rms = []
         self.worker.submit("tool3", pipeline.run_adjoint, d, s.v, m, s.material.h, s.material.nu_plate, st.adj_iters,
-                           s.kappa_range(), st.adj_fix_stretch, st.adj_ramp, st.a_s, st.a_theta, st.a_kappa, quantise)
+                           s.kappa_range(), st.adj_fix_stretch, st.adj_ramp, st.a_s, st.a_theta, st.a_kappa, quantise,
+                           st.reuse)
 
     def show_design(self):
         s = self.state
@@ -361,6 +362,8 @@ class App:
 
     def _gpu_option(self):
         st = self.state.settings
+        _, st.reuse = psim.InputInt("Newton: reuse Hessian up to (iterations, 0 = full)", st.reuse)
+        st.reuse = max(st.reuse, 0)
         if not torch.cuda.is_available():
             psim.TextColored(GREY, "GPU: not available (CPU build of PyTorch or no CUDA device)")
             return

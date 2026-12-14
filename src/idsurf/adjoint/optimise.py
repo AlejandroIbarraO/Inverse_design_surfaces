@@ -76,12 +76,13 @@ class AdjointDesigner:
     model's kappa. fix_stretch: optimise theta (and kappa) only, e.g. after quantising to discrete levels."""
 
     def __init__(self, design, target, model, h=1.0, nu=0.3, kappa_range=None, fix_stretch=False, ramp=0,
-                 ramp_sign=1, a_s=2.0, a_theta=0.02, a_kappa=1.0, newton_tol=1e-9, stop=None, device=None):
+                 ramp_sign=1, a_s=2.0, a_theta=0.02, a_kappa=1.0, newton_tol=1e-9, stop=None, device=None, reuse=0):
         self.u, self.f = np.asarray(design["u"], float), np.asarray(design["f"], int)
         self.v = np.asarray(target, float)
         self.model, self.kappa_range, self.fix_stretch = model, kappa_range, fix_stretch
         self.ramp, self.ramp_sign, self.tol = ramp, ramp_sign, newton_tol
         self.stop = stop                                                # callable: True ends run() at once
+        self.reuse, self._cache = reuse, {}                             # Newton factorisation reuse (newton.solve)
         self.a_s, self.a_theta, self.a_kappa = a_s, a_theta, a_kappa
         self.km = KoiterModel(self.u, self.f, h=h, nu=nu)
         self.la = LocalAssembler(self.km, device=device)
@@ -156,18 +157,19 @@ class AdjointDesigner:
     def equilibrium(self, d):
         """Equilibrium for the (detached) design d: warm start, or the ramp from flat."""
         dd = {k: v.detach().numpy() for k, v in d.items()}
+        nk = dict(tol=self.tol, stop=self.stop, reuse=self.reuse, cache=self._cache)
         if self.ramp:
             X = self.km.flat(1e-4, self.ramp_sign)
             for s in np.linspace(1.0 / self.ramp, 1.0, self.ramp):
                 R = ramp_rest(self.km, dd["theta"], dd["lam_par"], dd["lam_perp"], dd["kappa"], s, self.nu_b)
-                X, info = newton_solve(self.la, R, X, maxit=150, tol=self.tol, stop=self.stop)
+                X, info = newton_solve(self.la, R, X, maxit=150, **nk)
                 if info.get("stopped"):
                     break
             return X, info
         R = self.km.rest(dd["theta"], dd["lam_par"], dd["lam_perp"], dd["kappa"], nu_b=self.nu_b)
-        X, info = newton_solve(self.la, R, self.X, maxit=100, tol=self.tol, stop=self.stop)
+        X, info = newton_solve(self.la, R, self.X, maxit=100, **nk)
         if not info["converged"] and not info.get("stopped"):           # fall back to a start from the target
-            X, info = newton_solve(self.la, R, self.v, maxit=150, tol=self.tol, stop=self.stop)
+            X, info = newton_solve(self.la, R, self.v, maxit=150, **nk)
         return X, info
 
     # ------------------------------------------------------------------ J and dJ/dp

@@ -104,3 +104,26 @@ def test_simulate_runs_from_a_design():
     d = dict(u=V, f=F, theta=theta, lam_par=np.full(len(F), 0.85), lam_perp=np.full(len(F), 0.85 ** -0.5))
     X, info, km = simulate(d, LCEModel(0.85, 0.85, 0.5, kappa=0.05), h=0.3, n_steps=2)
     assert info["converged"] and X.shape == (len(V), 3)
+
+
+def test_hessian_reuse_reaches_the_same_equilibrium_with_fewer_hessians():
+    from idsurf.forward import KoiterModel, LocalAssembler, solve_ramp
+    from idsurf.geometry import polar_disc
+    U, F = polar_disc(5.0, 5, 6)
+    km = KoiterModel(U, F, h=0.3)
+    la = LocalAssembler(km)
+    theta = np.arctan2(*(U[F].mean(1)[:, ::-1].T)) + np.pi / 2          # azimuthal director: a cone
+    n = {"grad_hess": 0}
+    gh = la.grad_hess
+
+    def counted(X, R):
+        n["grad_hess"] += 1
+        return gh(X, R)
+
+    la.grad_hess = counted
+    X0, i0 = solve_ramp(km, la, theta, 0.85, 0.85 ** -0.5, 0.05, n_steps=6)
+    full = n["grad_hess"]
+    n["grad_hess"] = 0
+    X1, i1 = solve_ramp(km, la, theta, 0.85, 0.85 ** -0.5, 0.05, n_steps=6, reuse=5)
+    assert i0["converged"] and i1["converged"] and n["grad_hess"] < full
+    assert np.abs(X1 - X0).max() < 1e-6 * np.ptp(X0)

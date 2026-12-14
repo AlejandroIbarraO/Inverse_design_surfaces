@@ -250,14 +250,24 @@ class LocalAssembler:
     def energy(self, X, R):
         return self._e(_t(X)[self.Sx], *self._args(R)).sum()
 
-    def grad_hess(self, X, R):
-        """Gradient (3N,) and sparse Hessian (3N,3N) at X, as numpy / scipy."""
+    def _local(self, X, R):
         Xs = _t(X).detach()[self.Sx]
         a = self._args(R, detach=True)
         if self.device.type != "cpu":
             if self._dev[0] is not R:                               # copy the rest forms once per design
                 self._dev = (R, tuple(t.to(self.device) for t in a))
             Xs, a = Xs.to(self.device), self._dev[1]
+        return Xs, a
+
+    def grad(self, X, R):
+        """Gradient (3N,) only: about 15x cheaper than grad_hess (used by Newton when it reuses a factorisation)."""
+        Xs, a = self._local(X, R)
+        g = self._g(Xs, *a).reshape(self.km.M, 18).cpu().numpy()
+        return np.bincount(self.idx.ravel(), weights=g.ravel(), minlength=3 * self.km.N)
+
+    def grad_hess(self, X, R):
+        """Gradient (3N,) and sparse Hessian (3N,3N) at X, as numpy / scipy."""
+        Xs, a = self._local(X, R)
         n, M = 3 * self.km.N, self.km.M
         g = self._g(Xs, *a).reshape(M, 18).cpu().numpy()
         Hl = self._h(Xs, *a).reshape(M, 18 * 18).cpu().numpy()

@@ -70,6 +70,7 @@ class Settings:
     adj_fix_stretch: bool = False
     adj_ramp: int = 0
     use_gpu: bool = False                   # per-face Hessian blocks on CUDA (Tools 2 and 3)
+    reuse: int = 5                          # Newton keeps a factorised Hessian up to this many iterations (0 = full)
     a_s: float = 2.0
     a_theta: float = 0.02
     a_kappa: float = 0.5
