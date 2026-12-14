@@ -69,6 +69,7 @@ class Settings:
     adj_kappa_hi: float = 0.1
     adj_fix_stretch: bool = False
     adj_ramp: int = 0
+    use_gpu: bool = False                   # per-face Hessian blocks on CUDA (Tools 2 and 3)
     a_s: float = 2.0
     a_theta: float = 0.02
     a_kappa: float = 0.5

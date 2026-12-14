@@ -42,6 +42,19 @@ def edge_topology(F):
     return np.c_[a[i1], b[i1]], f1, f2, F[f1, l1], F[f2, l2], l1, l2
 
 
+DEFAULT_DEVICE = "cpu"
+
+
+def set_default_device(device="cpu"):
+    """Device for the per-face Hessian blocks of every LocalAssembler created afterwards: 'cpu' or 'cuda' (needs a
+    CUDA build of PyTorch). Returns the device actually set ('cpu' when CUDA is not available)."""
+    global DEFAULT_DEVICE
+    if str(device).startswith("cuda") and not torch.cuda.is_available():
+        device = "cpu"
+    DEFAULT_DEVICE = str(device)
+    return DEFAULT_DEVICE
+
+
 def _t(x):
     return x if torch.is_tensor(x) else torch.as_tensor(np.asarray(x, float), dtype=DTYPE)
 
@@ -183,8 +196,12 @@ class LocalAssembler:
     """Energy, gradient and exact sparse Hessian of a KoiterModel, assembled from per-face 18x18 autodiff blocks
     (each face plus the three vertices across its edges)."""
 
-    def __init__(self, km: KoiterModel):
+    def __init__(self, km: KoiterModel, device=None):
+        """device: where the per-face gradient and Hessian blocks are computed ('cpu', 'cuda', ...). Default:
+        DEFAULT_DEVICE (see set_default_device). Energies, assembly and the sparse solves stay on the CPU."""
         self.km = km
+        self.device = torch.device(device or DEFAULT_DEVICE)
+        self._dev = (None, None)                                    # (rest forms, their copies on the device)
         opp = -np.ones((km.M, 3), int)
         f1, f2, l1, l2 = (t.numpy() for t in (km.f1, km.f2, km.l1, km.l2))
         opp[f1, l1] = km.o2.numpy()
@@ -237,9 +254,13 @@ class LocalAssembler:
         """Gradient (3N,) and sparse Hessian (3N,3N) at X, as numpy / scipy."""
         Xs = _t(X).detach()[self.Sx]
         a = self._args(R, detach=True)
+        if self.device.type != "cpu":
+            if self._dev[0] is not R:                               # copy the rest forms once per design
+                self._dev = (R, tuple(t.to(self.device) for t in a))
+            Xs, a = Xs.to(self.device), self._dev[1]
         n, M = 3 * self.km.N, self.km.M
-        g = self._g(Xs, *a).reshape(M, 18).numpy()
-        Hl = self._h(Xs, *a).reshape(M, 18 * 18).numpy()
+        g = self._g(Xs, *a).reshape(M, 18).cpu().numpy()
+        Hl = self._h(Xs, *a).reshape(M, 18 * 18).cpu().numpy()
         G = np.bincount(self.idx.ravel(), weights=g.ravel(), minlength=n)
         H = sp.coo_matrix((Hl.ravel(), (self.rows, self.cols)), shape=(n, n)).tocsc()
         return G, H

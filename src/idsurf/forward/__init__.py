@@ -1,5 +1,5 @@
 """Tool 2: forward Saint-Venant-Kirchhoff / Koiter simulation of a programmed sheet (PyTorch autodiff)."""
-from .koiter import KoiterModel, LocalAssembler, edge_topology
+from .koiter import KoiterModel, LocalAssembler, edge_topology, set_default_device
 from .newton import rigid_mask, solve as newton_solve
 from .ramp import align, multistart, ramp_rest, shape_error, solve_ramp
 
@@ -20,5 +20,5 @@ def simulate(design, model=None, h=1.0, Y=1.0, nu=0.3, kappa=None, n_steps=12, s
     return X, info, km
 
 
-__all__ = ["KoiterModel", "LocalAssembler", "edge_topology", "rigid_mask", "newton_solve", "solve_ramp",
+__all__ = ["KoiterModel", "LocalAssembler", "edge_topology", "set_default_device", "rigid_mask", "newton_solve", "solve_ramp",
            "multistart", "ramp_rest", "align", "shape_error", "simulate"]

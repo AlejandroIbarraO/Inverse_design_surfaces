@@ -205,3 +205,18 @@ def test_stop_interrupts_newton_and_adjoint_mid_solve():
     ctx.t = time.time() + 0.2
     r = pipeline.run_forward(ctx, d, model, v, h=0.5, n_steps=30, multistart=True)
     assert r["stopped"] and "target-" not in r["branches"] and time.time() - ctx.t < 2.0
+
+
+def test_continue_keeps_per_face_kappa_and_device_fallback():
+    from idsurf.adjoint import AdjointDesigner
+    from idsurf.forward import set_default_device
+    import torch
+    v, f = graph_target("sqrt(15**2 - r**2)", "disc", 8.0, 4)
+    pm = PneumaticModel(1.0, 1.25)
+    d = pipeline.run_flatten(Ctx(), v, f, pm, "arap", 200)["design"]
+    d["kappa"] = np.linspace(-0.05, 0.05, len(f))
+    ad = AdjointDesigner(d, v, pm, h=0.5, kappa_range=(-0.1, 0.1))
+    assert np.allclose(ad.unpack(ad.p0)["kappa"].numpy(), d["kappa"])
+    expected = "cuda" if torch.cuda.is_available() else "cpu"
+    assert set_default_device("cuda") == expected
+    assert set_default_device("cpu") == "cpu"

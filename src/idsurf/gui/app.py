@@ -14,7 +14,9 @@ import numpy as np
 import polyscope as ps
 import polyscope.imgui as psim
 
-from ..forward import shape_error
+import torch
+
+from ..forward import set_default_device, shape_error
 from ..geometry.targets import EXAMPLES
 from . import pipeline
 from .state import AppState
@@ -57,6 +59,8 @@ class App:
         ps.set_front_dir("neg_y_front")
         ps.set_ground_plane_mode("shadow_only")
         ps.set_user_callback(self.callback)
+        if self.state.settings.use_gpu:
+            self.state.settings.use_gpu = set_default_device("cuda") != "cpu"
         if self.state.v is None:
             self.load_target()
 
@@ -322,6 +326,7 @@ class App:
         if not psim.CollapsingHeader("4. Tool 2: forward simulation", OPEN):
             return
         s, st = self.state, self.state.settings
+        self._gpu_option()
         self._source_selector()
         _, st.n_steps = psim.InputInt("ramp steps", st.n_steps)
         st.n_steps = max(st.n_steps, 1)
@@ -353,6 +358,15 @@ class App:
                     r["frames"] = b["frames"] or [(1.0, b["X"])]
                     self.ramp_index = len(r["frames"]) - 1
                     r["error"] = self.show_sim(b["X"])
+
+    def _gpu_option(self):
+        st = self.state.settings
+        if not torch.cuda.is_available():
+            psim.TextColored(GREY, "GPU: not available (CPU build of PyTorch or no CUDA device)")
+            return
+        ch, st.use_gpu = psim.Checkbox(f"use GPU ({torch.cuda.get_device_name(0)}) for Tools 2 and 3", st.use_gpu)
+        if ch:
+            set_default_device("cuda" if st.use_gpu else "cpu")
 
     def _source_selector(self):
         s = self.state

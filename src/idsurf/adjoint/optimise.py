@@ -76,7 +76,7 @@ class AdjointDesigner:
     model's kappa. fix_stretch: optimise theta (and kappa) only, e.g. after quantising to discrete levels."""
 
     def __init__(self, design, target, model, h=1.0, nu=0.3, kappa_range=None, fix_stretch=False, ramp=0,
-                 ramp_sign=1, a_s=2.0, a_theta=0.02, a_kappa=1.0, newton_tol=1e-9, stop=None):
+                 ramp_sign=1, a_s=2.0, a_theta=0.02, a_kappa=1.0, newton_tol=1e-9, stop=None, device=None):
         self.u, self.f = np.asarray(design["u"], float), np.asarray(design["f"], int)
         self.v = np.asarray(target, float)
         self.model, self.kappa_range, self.fix_stretch = model, kappa_range, fix_stretch
@@ -84,7 +84,7 @@ class AdjointDesigner:
         self.stop = stop                                                # callable: True ends run() at once
         self.a_s, self.a_theta, self.a_kappa = a_s, a_theta, a_kappa
         self.km = KoiterModel(self.u, self.f, h=h, nu=nu)
-        self.la = LocalAssembler(self.km)
+        self.la = LocalAssembler(self.km, device=device)
         km, M = self.km, self.km.M
         self.M = M
         self.nu_b = getattr(model, "nu", None)
@@ -97,7 +97,9 @@ class AdjointDesigner:
         self.we = torch.tensor(we / we.sum())
         s0 = amplitude_from_stretches(model, design["lam_par"], design["lam_perp"])
         self.s_fixed = torch.tensor(np.clip(s0, 0, 1)) if fix_stretch else None
-        k0 = model.natural_curvature_amplitude(M)
+        k0 = design.get("kappa")                                          # start from the design's own kappa
+        if k0 is None or np.ndim(k0) != 1 or len(k0) != M:               # (continue / coarse-to-fine), else model's
+            k0 = model.natural_curvature_amplitude(M)
         parts = [] if fix_stretch else [_logit(s0)]
         parts.append(np.asarray(design["theta"], float))
         if kappa_range is not None:
