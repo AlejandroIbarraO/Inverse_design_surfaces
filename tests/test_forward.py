@@ -144,3 +144,41 @@ def test_pneumatic_kappa_from_offset():
     assert np.isclose(m.kappa_from_offset(1.0001, 0.25, 3.0), 12 * 1e-4 * 0.25 / 9, rtol=1e-3)
     assert m.kappa_from_offset(1.1, 0.0, 3.0) == 0.0
     assert m.kappa_from_offset(1.1, -0.25, 3.0) < 0 < m.kappa_from_offset(1.1, 0.25, 3.0)
+
+
+def test_orthotropic_with_isotropic_coefficients_matches_isotropic_model():
+    V, F, idx = _strip(20.0, 4.0)
+    rng = np.random.default_rng(0)
+    X = np.c_[V, 0.3 * rng.standard_normal(len(V))]
+    theta = rng.uniform(0, np.pi, len(F))
+    km = KoiterModel(V, F, h=0.8, nu=0.4)
+    R = km.rest(theta, 0.9, 1.1, kappa=0.05, nu_b=(0.3, 1.0))
+    E_iso = float(km.energy(X, R))
+    g_iso, _ = LocalAssembler(km).grad_hess(X, R)
+    km.set_orthotropic(*km.isotropic_coeffs())
+    R2 = km.rest(theta, 0.9, 1.1, kappa=0.05, nu_b=(0.3, 1.0))
+    assert np.isclose(float(km.energy(X, R2)), E_iso, rtol=1e-10)
+    g_ort, _ = LocalAssembler(km).grad_hess(X, R2)
+    assert np.allclose(g_ort, g_iso, rtol=1e-8, atol=1e-10)
+
+
+def test_orthotropic_bending_stiffness_scales_strip_curvature_response():
+    """A strip with a natural curvature across a stiff direction still bends to kappa (stress-free), and the energy
+    of a forced flat state scales with D_tt."""
+    V, F, idx = _strip(25.0, 3.0)
+    km = KoiterModel(V, F, h=1.0, nu=0.3)
+    A, D = km.isotropic_coeffs()
+    km.set_orthotropic(A, (D[0], 2 * D[1], D[2], D[3]))
+    R = km.rest(np.pi / 2, 1.0, 1.0, kappa=0.1, nu_b=(0.0, 1.0))
+    X, info = solve_ramp(km, LocalAssembler(km), np.pi / 2, 1.0, 1.0, 0.1, n_steps=4, nu_b=(0.0, 1.0))
+    assert info["converged"]
+    P = X[idx[:, 1]]
+    chord = np.linalg.norm(P[-1] - P[0])
+    ks = np.linspace(0.01, 0.2, 20001)
+    k = ks[np.argmin(np.abs(2 * np.sin(ks * 25.0 / 2) / ks - chord))]
+    assert 0.85 * 0.1 < k < 1.02 * 0.1
+    flat = np.c_[V, np.zeros(len(V))]
+    E2 = float(km.energy(flat, R))
+    km.set_orthotropic(A, D)
+    E1 = float(km.energy(flat, km.rest(np.pi / 2, 1.0, 1.0, kappa=0.1, nu_b=(0.0, 1.0))))
+    assert np.isclose(E2 / E1, 2.0, rtol=0.05)

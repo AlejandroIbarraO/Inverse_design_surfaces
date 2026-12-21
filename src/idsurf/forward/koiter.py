@@ -76,6 +76,27 @@ class KoiterModel:
         self.mu = Y / (2 * (1 + nu))
         self.Db = Y * h ** 3 / (12 * (1 - nu ** 2))
         self.barrier = None   # optional (j0, k): adds area h k relu(j0 - J)^3, stops triangles collapsing
+        self.ortho = None     # optional orthotropic stiffness, see set_orthotropic
+
+    def set_orthotropic(self, A, D):
+        """Orthotropic sheet in the frame of the director: A = (A_nn, A_tt, A_nt, A_s) membrane stiffness [force/length]
+        and D = (D_nn, D_tt, D_nt, D_s) bending stiffness [force x length], scalars or (M,) arrays; n along the director
+        (along the channels), t across it. Energy densities per rest area, with E and X = b - b_bar in the
+        g-orthonormal frame (n / lam_par, t / lam_perp):
+            membrane  1/2 (A_nn E_nn^2 + A_tt E_tt^2 + 2 A_nt E_nn E_tt + 4 A_s E_nt^2),  E = (C - g) / 2
+            bending   1/2 (D_nn X_nn^2 + D_tt X_tt^2 + 2 D_nt X_nn X_tt + 4 D_s X_nt^2)
+        The isotropic sheet is A_nn = A_tt = h (lam + 2 mu), A_nt = h lam, A_s = h mu and D_nn = D_tt = Db,
+        D_nt = nu Db, D_s = (1 - nu) Db / 2 (see isotropic_coeffs). None restores the isotropic model."""
+        if A is None:
+            self.ortho = None
+            return
+        ones = torch.ones(self.M, dtype=DTYPE)
+        self.ortho = (torch.stack([_t(a) * ones for a in A], -1), torch.stack([_t(d) * ones for d in D], -1))
+
+    def isotropic_coeffs(self):
+        """(A, D) tuples of the isotropic sheet in the set_orthotropic convention."""
+        h, lam, mu, Db, nu = self.h, self.lam_l, self.mu, self.Db, self.nu
+        return (h * (lam + 2 * mu), h * (lam + 2 * mu), h * lam, h * mu), (Db, Db, nu * Db, 0.5 * (1 - nu) * Db)
 
     # ------------------------------------------------------------------ design -> rest forms
     def rest(self, theta, lam_par, lam_perp, kappa=0.0, nu_b=None):
@@ -111,9 +132,21 @@ class KoiterModel:
         r = -(nu * trP * trb[:, None] + (1 - nu) * torch.einsum("fkij,fji->fk", gP, gb))
         c0 = nu * trb ** 2 + (1 - nu) * torch.einsum("fij,fji->f", gb, gb)
         H, r, c0 = w[:, None, None] * Hm, w[:, None] * r, 0.5 * w * c0
+        en, et = n / lp[:, None], t / lt[:, None]                    # g-orthonormal frame
+        Am = None
+        if self.ortho is not None:
+            Am, Dm = self.ortho
+            Pf, bf = _frame(Pm, en, et), _frame(b[:, None], en, et)[:, 0]
+            Hm = _qform(Dm[:, None, None, :], Pf[:, :, None], Pf[:, None, :])
+            r = -_qform(Dm[:, None, :], Pf, bf[:, None])
+            c0 = _qform(Dm, bf, bf)
+            H, r, c0 = areas[:, None, None] * Hm, areas[:, None] * r, 0.5 * areas * c0
         m = self.m
         Hfree = m[:, :, None] * H * m[:, None, :] + torch.eye(3, dtype=DTYPE)[None] * (1 - m)[:, None, :]
-        return dict(g=g, gi=gi, b=b, areas=areas, H=H, r=r, c0=c0, Hfree=Hfree, P=Pm)
+        R = dict(g=g, gi=gi, b=b, areas=areas, H=H, r=r, c0=c0, Hfree=Hfree, P=Pm, en=en, et=et)
+        if Am is not None:
+            R["Am"] = Am
+        return R
 
     def rest_from_model(self, model, theta, lam_par, lam_perp, kappa=None):
         """Rest forms for an idsurf ActuationModel (kappa defaults to the model's)."""
@@ -144,10 +177,14 @@ class KoiterModel:
     def membrane_energy(self, X, R):
         Fm = torch.einsum("fki,fkj->fji", self.gk, X[self.F])
         C = Fm.transpose(1, 2) @ Fm
-        GD = R["gi"] @ (C - R["g"])
-        tr_eps = 0.5 * GD.diagonal(dim1=1, dim2=2).sum(-1)
-        tr_GD2 = torch.einsum("fij,fji->f", GD, GD)
-        Em = torch.sum(R["areas"] * 0.5 * self.h * (self.lam_l * tr_eps ** 2 + 0.5 * self.mu * tr_GD2))
+        if R.get("Am") is not None:
+            Ef = _frame(0.5 * (C - R["g"])[:, None], R["en"], R["et"])[:, 0]
+            Em = torch.sum(R["areas"] * 0.5 * _qform(R["Am"], Ef, Ef))
+        else:
+            GD = R["gi"] @ (C - R["g"])
+            tr_eps = 0.5 * GD.diagonal(dim1=1, dim2=2).sum(-1)
+            tr_GD2 = torch.einsum("fij,fji->f", GD, GD)
+            Em = torch.sum(R["areas"] * 0.5 * self.h * (self.lam_l * tr_eps ** 2 + 0.5 * self.mu * tr_GD2))
         if self.barrier is not None:
             j0, kb = self.barrier
             dC = C[:, 0, 0] * C[:, 1, 1] - C[:, 0, 1] ** 2
@@ -174,6 +211,20 @@ class KoiterModel:
 
 
 # ---------------------------------------------------------------------- per-face form (exact sparse Hessian)
+def _frame(X, en, et):
+    """Components (nn, tt, nt) of 2x2 tensors X (M,K,2,2) in the frame (en, et) (M,2): (M,K,3)."""
+    xn = torch.einsum("fi,fkij,fj->fk", en, X, en)
+    xt = torch.einsum("fi,fkij,fj->fk", et, X, et)
+    xs = torch.einsum("fi,fkij,fj->fk", en, X, et)
+    return torch.stack([xn, xt, xs], -1)
+
+
+def _qform(c, x, y):
+    """Orthotropic bilinear form c = (c_nn, c_tt, c_nt, c_s) on frame components x, y = (nn, tt, nt)."""
+    return (c[..., 0] * x[..., 0] * y[..., 0] + c[..., 1] * x[..., 1] * y[..., 1]
+            + c[..., 2] * (x[..., 0] * y[..., 1] + x[..., 1] * y[..., 0]) + 4 * c[..., 3] * x[..., 2] * y[..., 2])
+
+
 def _dihedral_local(xa, xb, x1, x2):
     e = xb - xa
     eh = e / e.norm()
@@ -208,12 +259,19 @@ class LocalAssembler:
         km = self.km
         h, lam_l, mu = km.h, km.lam_l, km.mu
 
-        def e_local(x6, gk, g, gi, area, H, r, c0, Hfree, m):
+        ortho = km.ortho is not None
+
+        def e_local(x6, gk, g, gi, area, H, r, c0, Hfree, m, en, et, Am):
             Fm = (gk[:, :, None] * x6[:3, None, :]).sum(0)
             C = Fm @ Fm.T
-            GD = gi @ (C - g)
-            tr_eps = 0.5 * torch.trace(GD)
-            Em = area * 0.5 * h * (lam_l * tr_eps ** 2 + 0.5 * mu * torch.trace(GD @ GD))
+            if ortho:
+                E = 0.5 * (C - g)
+                Ef = torch.stack([en @ E @ en, et @ E @ et, en @ E @ et])
+                Em = area * 0.5 * _qform(Am, Ef, Ef)
+            else:
+                GD = gi @ (C - g)
+                tr_eps = 0.5 * torch.trace(GD)
+                Em = area * 0.5 * h * (lam_l * tr_eps ** 2 + 0.5 * mu * torch.trace(GD @ GD))
             if km.barrier is not None:
                 j0, kb = km.barrier
                 J = torch.sqrt(torch.clamp(torch.det(C) / torch.det(g), min=0.0) + 1e-12)
@@ -231,7 +289,10 @@ class LocalAssembler:
 
     def _args(self, R, detach=False):
         k = self.km
-        a = (k.gk, R["g"], R["gi"], R["areas"], R["H"], R["r"], R["c0"], R["Hfree"], k.m)
+        Am = R.get("Am")
+        if Am is None:
+            Am = torch.zeros(k.M, 4, dtype=DTYPE)
+        a = (k.gk, R["g"], R["gi"], R["areas"], R["H"], R["r"], R["c0"], R["Hfree"], k.m, R["en"], R["et"], Am)
         return tuple(t.detach() for t in a) if detach else a
 
     def energy(self, X, R):
