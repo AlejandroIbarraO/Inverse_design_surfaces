@@ -7,8 +7,15 @@ Strain law (pneumatic draft, fitted on parallel-channel samples): eps_t = lam_t 
 phi = 2 R_c / D (in-plane channel density), psi = 2 R_c / H (vertical density), P* = P / mu. Defaults m = n = 2
 and the lam_t range are PLACEHOLDERS for your own calibration.
 
-Natural curvature: a vertical offset of the channels from the mid-plane makes the plate curl on inflation. The
-offset -> kappa relation is not modelled yet; `kappa` is a user input (0 = channels on the mid-plane).
+Natural curvature: a vertical offset dz of the channels from the mid-plane makes the plate curl ACROSS the channels on
+inflation, b_bar = kappa lam_t^2 t t^T (no n n term: nothing is strained along the channels). Periodic plane-strain
+unit-cell FEM (incompressible neo-Hookean, 80 geometries, psi = 0.3-0.6, phi = 0.3-0.75, dz/H <= 0.15) gives
+
+    kappa = C(eps_t) eps_t dz / H^2,   C = 12 / (1 + 0.49 eps_t + 2.63 eps_t^2),   eps_t = lam_t - 1
+
+i.e. the beam eigenstrain-moment result (C = 12) at small strain. dz > 0 (channels towards +z) gives kappa > 0: the
+plate curls away from the channels, its -z side concave. `kappa_from_offset` implements it; `kappa` stays a user
+input (0 = channels on the mid-plane).
 """
 from dataclasses import dataclass
 
@@ -26,6 +33,7 @@ class PneumaticModel(ActuationModel):
     kappa: float = 0.0            # PLACEHOLDER natural curvature amplitude
 
     director_axis = 0             # inverse singular values: 1 along the channels (largest), 1/lam_t across
+    b_coeffs = (0.0, 1.0)         # b_bar = kappa lam_t^2 t t: the offset curls the plate across the channels
 
     def __post_init__(self):
         if not (1.0 <= self.lam_t_min <= self.lam_t_max):
@@ -48,3 +56,12 @@ class PneumaticModel(ActuationModel):
         """Inverse of lam_t(): R_c = 0.5 sqrt((lam_t - 1) D H / (m P*^n))."""
         eps = np.maximum(np.asarray(lam_t, float) - 1.0, 0.0)
         return 0.5 * np.sqrt(eps * D * H / (self.m * np.asarray(P_star, float) ** self.n))
+
+    # ------------------------------------------------------------------ channel offset -> natural curvature
+    @staticmethod
+    def kappa_from_offset(lam_t, dz, H):
+        """Natural curvature amplitude of a plate of thickness H whose channels sit dz above the mid-plane, at
+        transverse stretch lam_t (unit-cell FEM fit, see the module docstring). Scalars or arrays."""
+        eps = np.asarray(lam_t, float) - 1.0
+        C = 12.0 / (1.0 + 0.49 * eps + 2.63 * eps ** 2)
+        return C * eps * np.asarray(dz, float) / np.asarray(H, float) ** 2

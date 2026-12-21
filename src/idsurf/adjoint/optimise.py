@@ -31,6 +31,7 @@ from scipy.optimize import minimize
 from scipy.sparse.linalg import splu
 
 from ..actuation import LCEModel, PneumaticModel
+from ..actuation.base import curvature_coeffs
 from ..forward import KoiterModel, LocalAssembler, newton_solve, rigid_mask
 from ..forward.ramp import ramp_rest
 
@@ -87,7 +88,7 @@ class AdjointDesigner:
         self.la = LocalAssembler(self.km)
         km, M = self.km, self.km.M
         self.M = M
-        self.nu_b = getattr(model, "nu", None)
+        self.nu_b = curvature_coeffs(model)
         wv = np.bincount(self.f.ravel(), weights=np.repeat(km.area0.numpy() / 3, 3), minlength=km.N)
         self.W = torch.tensor(wv / wv.sum())
         self.V = torch.tensor(self.v)
