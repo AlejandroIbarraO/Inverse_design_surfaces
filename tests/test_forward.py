@@ -3,6 +3,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from idsurf.actuation import PneumaticModel  # noqa: E402
 from idsurf.forward import KoiterModel, LocalAssembler, newton_solve, shape_error, simulate, solve_ramp  # noqa: E402
 from idsurf.geometry import angle_deficit, disc_mesh, make_grid  # noqa: E402
 
@@ -104,3 +105,42 @@ def test_simulate_runs_from_a_design():
     d = dict(u=V, f=F, theta=theta, lam_par=np.full(len(F), 0.85), lam_perp=np.full(len(F), 0.85 ** -0.5))
     X, info, km = simulate(d, LCEModel(0.85, 0.85, 0.5, kappa=0.05), h=0.3, n_steps=2)
     assert info["converged"] and X.shape == (len(V), 3)
+
+
+def _strip(L=25.0, W=3.0):
+    xs, ys = np.linspace(-L / 2, L / 2, 26), np.linspace(-W / 2, W / 2, 4)
+    X2, Y2 = np.meshgrid(xs, ys, indexing="ij")
+    V = np.c_[X2.ravel(), Y2.ravel()]
+    idx = np.arange(V.shape[0]).reshape(len(xs), len(ys))
+    a, b, c, d = idx[:-1, :-1].ravel(), idx[1:, :-1].ravel(), idx[1:, 1:].ravel(), idx[:-1, 1:].ravel()
+    return V, np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)]), idx
+
+
+def test_pneumatic_offset_curls_strip_across_the_channels():
+    """Pneumatic b_bar = kappa t t: a strip with channels across it (director along y) bends along its length,
+    one with channels along it does not."""
+    from idsurf.actuation.base import curvature_coeffs
+    L, kappa = 25.0, 0.1
+    V, F, idx = _strip(L)
+    nu_b = curvature_coeffs(PneumaticModel())
+    assert tuple(nu_b) == (0.0, 1.0)
+    km = KoiterModel(V, F, h=1.0, nu=0.3)
+    la = LocalAssembler(km)
+    X, info = solve_ramp(km, la, np.pi / 2, 1.0, 1.0, kappa, n_steps=4, nu_b=nu_b)
+    assert info["converged"]
+    P = X[idx[:, 1]]
+    chord = np.linalg.norm(P[-1] - P[0])
+    ks = np.linspace(0.01, 0.2, 20001)
+    k = ks[np.argmin(np.abs(2 * np.sin(ks * L / 2) / ks - chord))]
+    assert 0.85 * kappa < k < 1.02 * kappa
+    X, info = solve_ramp(km, la, 0.0, 1.0, 1.0, kappa, n_steps=4, nu_b=nu_b)
+    assert info["converged"]
+    P = X[idx[:, 1]]
+    assert np.linalg.norm(P[-1] - P[0]) > 0.995 * L          # no bending along the channels
+
+
+def test_pneumatic_kappa_from_offset():
+    m = PneumaticModel()
+    assert np.isclose(m.kappa_from_offset(1.0001, 0.25, 3.0), 12 * 1e-4 * 0.25 / 9, rtol=1e-3)
+    assert m.kappa_from_offset(1.1, 0.0, 3.0) == 0.0
+    assert m.kappa_from_offset(1.1, -0.25, 3.0) < 0 < m.kappa_from_offset(1.1, 0.25, 3.0)

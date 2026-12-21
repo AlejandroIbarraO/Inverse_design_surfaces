@@ -78,7 +78,9 @@ Brioschi K, curvature) can colour them. The tools run in a background thread wit
   channel direction.
 * LCE: `lam_par = lam < 1`, `lam_perp = lam^-ν`, `b_bar = κ (lam² n⊗n − ν lam^-2ν t⊗t)`.
 * Pneumatic: `lam_par = 1`, `lam_perp = lam_t > 1`; strain law `lam_t − 1 = m φ ψ P*^n` with `φ = 2R_c/D`,
-  `ψ = 2R_c/H`.
+  `ψ = 2R_c/H`. A channel offset `dz` above the mid-plane curls the plate across the channels,
+  `b_bar = κ lam_t² t⊗t` with `κ = 12 ε_t dz / H²` at small strain (`PneumaticModel.kappa_from_offset`, from periodic
+  unit-cell FEM).
 * All material numbers in the code are **placeholders**. No calibration data ships with the repository.
 
 ## Layout

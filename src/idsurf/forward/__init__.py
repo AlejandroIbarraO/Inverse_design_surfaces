@@ -1,4 +1,5 @@
 """Tool 2: forward Saint-Venant-Kirchhoff / Koiter simulation of a programmed sheet (PyTorch autodiff)."""
+from ..actuation.base import curvature_coeffs
 from .koiter import KoiterModel, LocalAssembler, edge_topology
 from .newton import rigid_mask, solve as newton_solve
 from .ramp import align, multistart, ramp_rest, shape_error, solve_ramp
@@ -14,7 +15,7 @@ def simulate(design, model=None, h=1.0, Y=1.0, nu=0.3, kappa=None, n_steps=12, s
         kappa = design["kappa"]
     if kappa is None:
         kappa = model.natural_curvature_amplitude(km.M) if model is not None else 0.0
-    nu_b = getattr(model, "nu", None) if model is not None else None
+    nu_b = curvature_coeffs(model)
     X, info = solve_ramp(km, la, design["theta"], design["lam_par"], design["lam_perp"], kappa, n_steps, sign,
                          nu_b=nu_b, verbose=verbose, callback=callback)
     return X, info, km

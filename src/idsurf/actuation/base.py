@@ -13,9 +13,20 @@ All material numbers are user inputs. Defaults are placeholders, not measurement
 import numpy as np
 
 
+def curvature_coeffs(model):
+    """Shape of the natural curvature b_bar for the Koiter model (its `nu_b` argument): the model's `b_coeffs`
+    (c_n, c_t) if it sets them, else its Poisson ratio `nu` (LCE form), else None (the elastic nu)."""
+    if model is None:
+        return None
+    c = getattr(model, "b_coeffs", None)
+    return c if c is not None else getattr(model, "nu", None)
+
+
 class ActuationModel:
     #: index of the singular value (0 = largest, 1 = smallest) that lies along the director
     director_axis = 0
+    #: (c_n, c_t) in b_bar = kappa (c_n lam_par^2 n n + c_t lam_perp^2 t t); None: LCE form (1, -nu)
+    b_coeffs = None
 
     def target(self, sigma):
         """(M,2) current singular values, descending -> (M,2) admissible singular values, descending."""
@@ -35,7 +46,8 @@ class ActuationModel:
         from ..geometry.restforms import rest_metric, natural_curvature
         a = rest_metric(theta, lam_par, lam_perp)
         k = self.natural_curvature_amplitude(len(np.atleast_1d(theta))) if kappa is None else kappa
-        return a, natural_curvature(theta, lam_par, lam_perp, k, nu)
+        shape = self.b_coeffs if self.b_coeffs is not None else nu
+        return a, natural_curvature(theta, lam_par, lam_perp, k, shape)
 
     @staticmethod
     def _desc(s):

@@ -4,7 +4,8 @@ energy is differentiable in the shape X and in the design (director, stretches, 
     E = int [ h/8 || a - a_bar ||^2_C  +  h^3/24 || b - b_bar ||^2_C ] dA_bar
 
     a_bar = lam_par^2 n n^T + lam_perp^2 t t^T                 rest metric (flat coordinates u)
-    b_bar = kappa (lam_par^2 n n^T - nu_b lam_perp^2 t t^T)     natural curvature
+    b_bar = kappa (c_n lam_par^2 n n^T + c_t lam_perp^2 t t^T)  natural curvature
+            LCE: (c_n, c_t) = (1, -nu_b); pneumatic (channel offset): (0, 1), the curl is across the channels
     C     = isotropic plane-stress elasticity (Y, nu), written with a_bar^-1 so the invariants are intrinsic
 
 Membrane: Saint-Venant-Kirchhoff on constant-strain triangles. Bending: discrete second fundamental form of
@@ -79,9 +80,11 @@ class KoiterModel:
     # ------------------------------------------------------------------ design -> rest forms
     def rest(self, theta, lam_par, lam_perp, kappa=0.0, nu_b=None):
         """Rest forms per face as a dict of tensors. All inputs scalar or (M,), numpy or torch (torch keeps the
-        autograd graph for the adjoint). nu_b: anticlastic ratio of b_bar (default: the elastic nu)."""
+        autograd graph for the adjoint). nu_b: shape of b_bar, either a number (LCE form, anticlastic ratio:
+        c_n, c_t = 1, -nu_b; default the elastic nu) or a pair (c_n, c_t) of coefficients of n n and t t."""
         nu = self.nu
         nu_b = nu if nu_b is None else nu_b
+        c_n, c_t = (1.0, -nu_b) if np.ndim(nu_b) == 0 else nu_b
         M = self.M
         th = _t(theta) * torch.ones(M, dtype=DTYPE)
         lp = _t(lam_par) * torch.ones(M, dtype=DTYPE)
@@ -94,7 +97,7 @@ class KoiterModel:
         a1, a2 = (lp ** 2)[:, None, None], (lt ** 2)[:, None, None]
         g = a1 * nn + a2 * tt
         gi = nn / a1 + tt / a2
-        b = k[:, None, None] * (a1 * nn - nu_b * a2 * tt)
+        b = k[:, None, None] * (c_n * a1 * nn + c_t * a2 * tt)
         areas = self.area0 * lp * lt
         gk = self.gk
         hk = 1.0 / torch.sqrt(torch.einsum("fki,fij,fkj->fk", gk, gi, gk))
@@ -115,7 +118,8 @@ class KoiterModel:
     def rest_from_model(self, model, theta, lam_par, lam_perp, kappa=None):
         """Rest forms for an idsurf ActuationModel (kappa defaults to the model's)."""
         k = model.natural_curvature_amplitude(self.M) if kappa is None else kappa
-        nu_b = getattr(model, "nu", None)
+        from ..actuation.base import curvature_coeffs
+        nu_b = curvature_coeffs(model)
         return self.rest(theta, lam_par, lam_perp, k, nu_b=nu_b)
 
     # ------------------------------------------------------------------ energy

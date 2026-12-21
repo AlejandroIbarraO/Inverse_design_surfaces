@@ -5,6 +5,7 @@ import time
 
 import numpy as np
 
+from ..actuation.base import curvature_coeffs
 from ..flatten import flatten_geometric, LocalGlobal
 from ..geometry import gaussian_curvature_brioschi
 from ..forward import KoiterModel, LocalAssembler, newton_solve, solve_ramp, shape_error
@@ -65,7 +66,7 @@ def run_forward(ctx, design, model, target=None, h=1.0, nu=0.3, n_steps=12, sign
     la = LocalAssembler(km)
     theta, lp, lt = design["theta"], design["lam_par"], design["lam_perp"]
     kappa = _kappa_of(design, model)
-    nu_b = getattr(model, "nu", None)
+    nu_b = curvature_coeffs(model)
     stop = lambda: ctx.stop_requested                               # noqa: E731
     err = (lambda X: shape_error(X, target)) if target is not None and len(target) == km.N else (lambda X: None)
 

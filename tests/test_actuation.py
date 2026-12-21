@@ -33,3 +33,9 @@ def test_rest_forms_shapes():
     assert a.shape == b.shape == (5, 2, 2) and np.all(b[:, 0, 0] > 0)
     a, b = Isometric().rest_forms(np.zeros(3), 1.0, 1.0)
     assert np.allclose(a, np.eye(2)) and np.allclose(b, 0)
+
+
+def test_pneumatic_natural_curvature_is_across_the_channels():
+    a, b = PneumaticModel(kappa=0.1).rest_forms(np.zeros(3), 1.0, 1.1)
+    assert np.allclose(b[:, 0, 0], 0.0)                          # nothing along the channels (n = x)
+    assert np.allclose(b[:, 1, 1], 0.1 * 1.1 ** 2)
